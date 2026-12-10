@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "techne": {
+      "command": "python",
+      "args": [
+        "<PATH_TO_TECHNE>/server.py"
+      ],
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONPATH": "<PATH_TO_TECHNE>"
+      }
+    }
+  }
+}
