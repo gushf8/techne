@@ -97,6 +97,15 @@ def techne_sync_local_skills(skills_root_dir: str = "") -> str:
     records = SkillMarkdownIndexer.scan_skills_directory(target_dir)
     for rec in records:
         vault.upsert(rec)
+
+    # Poda: elimina entradas cuyo SKILL.md ya no existe (sync no borraba antes).
+    pruned = []
+    for name in list(vault.skills.keys()):
+        rec = vault.skills[name]
+        if rec.source_path and not os.path.exists(rec.source_path):
+            pruned.append(name)
+            del vault.skills[name]
+
     vault.save()
 
     return json.dumps({
@@ -104,6 +113,8 @@ def techne_sync_local_skills(skills_root_dir: str = "") -> str:
         "scanned_directory": target_dir,
         "indexed_count": len(records),
         "total_in_vault": vault.count(),
+        "pruned_count": len(pruned),
+        "pruned": pruned[:20],
     }, ensure_ascii=False, indent=2)
 
 
