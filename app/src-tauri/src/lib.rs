@@ -1,18 +1,52 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::Manager;
 
-const VAULT_PATH: &str = r"C:\Users\gushf\.gemini\config\skills_vault.json";
-const HUB_PATH: &str = r"C:\Users\gushf\.gemini\config\skills";
-const ROOTS_CONFIG_PATH: &str = r"C:\Users\gushf\.gemini\config\techne_roots.json";
-const SYNC_SCRIPT: &str = r"E:\AI_Apps\03_INFRAESTRUCTURA_IA\skills-hub-ops\techne_sync.py";
-const BRAIN_DIR: &str = r"C:\Users\gushf\.gemini\antigravity\brain";
-const MCP_CONFIG_PATH: &str = r"C:\Users\gushf\.gemini\config\mcp_config.json";
-const TELEMETRY_LOG_PATH: &str = r"C:\Users\gushf\.gemini\config\mcp_telemetry.jsonl";
+fn home_dir() -> PathBuf {
+    env::var("USERPROFILE")
+        .or_else(|_| env::var("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn config_dir() -> PathBuf {
+    home_dir().join(".gemini").join("config")
+}
+
+fn vault_path() -> PathBuf {
+    config_dir().join("skills_vault.json")
+}
+
+fn hub_path() -> PathBuf {
+    config_dir().join("skills")
+}
+
+fn roots_config_path() -> PathBuf {
+    config_dir().join("techne_roots.json")
+}
+
+fn mcp_config_path() -> PathBuf {
+    config_dir().join("mcp_config.json")
+}
+
+fn telemetry_log_path() -> PathBuf {
+    config_dir().join("mcp_telemetry.jsonl")
+}
+
+fn brain_dir() -> PathBuf {
+    home_dir().join(".gemini").join("antigravity").join("brain")
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct RootConfig {
+    pub label: String,
+    pub path: String,
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TechneSkillItem {
@@ -32,6 +66,7 @@ pub struct TechneSkillItem {
 pub struct TechneSnapshot {
     pub vault_path: String,
     pub total_indexed: usize,
+    pub configured_roots: Vec<RootConfig>,
     pub root_counts: HashMap<String, usize>,
     pub broken_count: usize,
     pub skills: Vec<TechneSkillItem>,
@@ -69,33 +104,39 @@ pub struct McpUsageAudit {
     pub recent_events: Vec<McpUsageEvent>,
 }
 
-fn load_configured_roots() -> Vec<(String, String)> {
+fn load_configured_roots() -> Vec<RootConfig> {
     let mut out = Vec::new();
-    if let Ok(raw) = fs::read_to_string(ROOTS_CONFIG_PATH) {
+    if let Ok(raw) = fs::read_to_string(roots_config_path()) {
         if let Ok(val) = serde_json::from_str::<Value>(&raw) {
             if let Some(arr) = val.get("roots").and_then(|r| r.as_array()) {
                 for item in arr {
-                    let label = item.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let path = item.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let label = item.get("label").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                    let path = item.get("path").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
                     if !label.is_empty() && !path.is_empty() {
-                        out.push((label, path.replace('/', "\\")));
+                        out.push(RootConfig {
+                            label,
+                            path: path.replace('/', "\\"),
+                        });
                     }
                 }
             }
         }
     }
     if out.is_empty() {
-        out.push(("Hub .gemini".to_string(), HUB_PATH.to_string()));
+        out.push(RootConfig {
+            label: "Hub .gemini".to_string(),
+            path: hub_path().to_string_lossy().to_string(),
+        });
     }
     out
 }
 
-fn classify_root(path: &str, roots: &[(String, String)]) -> String {
+fn classify_root(path: &str, roots: &[RootConfig]) -> String {
     let norm = path.replace('/', "\\").to_lowercase();
-    for (label, rpath) in roots {
-        let rnorm = rpath.replace('/', "\\").to_lowercase();
+    for r in roots {
+        let rnorm = r.path.replace('/', "\\").to_lowercase();
         if !rnorm.is_empty() && norm.starts_with(&rnorm) {
-            return label.clone();
+            return r.label.clone();
         }
     }
     if norm.contains(r"\.gemini\config\skills\") || norm.contains(r"\.skills-manager\skills\") {
@@ -124,7 +165,6 @@ fn unquote_json_string(raw: &str) -> String {
 }
 
 fn extract_detected_path(args_text: &str) -> String {
-    // Busca rutas Windows tipo C:\... o E:\... o D:\... dentro de los argumentos JSON
     let cleaned = args_text.replace("\\\\", "\\");
     for drive in ["E:\\", "C:\\", "D:\\", "e:\\", "c:\\", "d:\\", "E:/", "C:/", "D:/"] {
         if let Some(idx) = cleaned.find(drive) {
@@ -143,16 +183,23 @@ fn extract_detected_path(args_text: &str) -> String {
 
 #[tauri::command]
 fn get_techne_snapshot() -> Result<TechneSnapshot, String> {
-    let vault_file = Path::new(VAULT_PATH);
-    if !vault_file.exists() {
-        return Err(format!("No se encontró skills_vault.json en: {}", VAULT_PATH));
+    let vpath = vault_path();
+    let configured_roots = load_configured_roots();
+    if !vpath.exists() {
+        return Ok(TechneSnapshot {
+            vault_path: vpath.to_string_lossy().to_string(),
+            total_indexed: 0,
+            configured_roots,
+            root_counts: HashMap::new(),
+            broken_count: 0,
+            skills: Vec::new(),
+        });
     }
 
-    let raw = fs::read_to_string(vault_file).map_err(|e| format!("Error leyendo vault: {}", e))?;
+    let raw = fs::read_to_string(&vpath).map_err(|e| format!("Error leyendo vault: {}", e))?;
     let val: Value = serde_json::from_str(&raw).map_err(|e| format!("Error parseando JSON del vault: {}", e))?;
     let arr = val.get("skills").and_then(|s| s.as_array()).cloned().unwrap_or_default();
 
-    let roots = load_configured_roots();
     let mut skills = Vec::with_capacity(arr.len());
     let mut root_counts: HashMap<String, usize> = HashMap::new();
     let mut broken_count = 0usize;
@@ -170,7 +217,7 @@ fn get_techne_snapshot() -> Result<TechneSnapshot, String> {
         let directives_count = item.get("directives").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
         let templates_count = item.get("templates").and_then(|v| v.as_object()).map(|o| o.len()).unwrap_or(0);
 
-        let root_group = classify_root(&source_path, &roots);
+        let root_group = classify_root(&source_path, &configured_roots);
         *root_counts.entry(root_group.clone()).or_insert(0) += 1;
 
         let p = Path::new(&source_path);
@@ -197,8 +244,9 @@ fn get_techne_snapshot() -> Result<TechneSnapshot, String> {
     skills.sort_by(|a, b| a.root_group.cmp(&b.root_group).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
 
     Ok(TechneSnapshot {
-        vault_path: VAULT_PATH.to_string(),
+        vault_path: vpath.to_string_lossy().to_string(),
         total_indexed: skills.len(),
+        configured_roots,
         root_counts,
         broken_count,
         skills,
@@ -206,9 +254,21 @@ fn get_techne_snapshot() -> Result<TechneSnapshot, String> {
 }
 
 #[tauri::command]
+fn save_configured_roots(roots: Vec<RootConfig>) -> Result<String, String> {
+    let cfg = roots_config_path();
+    if let Some(parent) = cfg.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let payload = serde_json::json!({ "roots": roots });
+    let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    fs::write(&cfg, text).map_err(|e| format!("Error guardando techne_roots.json: {}", e))?;
+    Ok(format!("Raíces guardadas ({}) en {}", roots.len(), cfg.to_string_lossy()))
+}
+
+#[tauri::command]
 fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
     let mut configured_servers: Vec<String> = Vec::new();
-    if let Ok(raw_cfg) = fs::read_to_string(MCP_CONFIG_PATH) {
+    if let Ok(raw_cfg) = fs::read_to_string(mcp_config_path()) {
         if let Ok(val) = serde_json::from_str::<Value>(&raw_cfg) {
             if let Some(obj) = val.get("mcpServers").and_then(|s| s.as_object()) {
                 for k in obj.keys() {
@@ -221,10 +281,9 @@ fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
     let mut events: Vec<McpUsageEvent> = Vec::new();
     let mut transcripts_scanned = 0usize;
 
-    // 1. Leer telemetría universal en tiempo real (Antigravity + OpenCode + Codex via mcp-tap.exe)
-    let tel_path = Path::new(TELEMETRY_LOG_PATH);
+    let tel_path = telemetry_log_path();
     if tel_path.exists() {
-        if let Ok(content) = fs::read_to_string(tel_path) {
+        if let Ok(content) = fs::read_to_string(&tel_path) {
             for line in content.lines() {
                 if let Ok(row) = serde_json::from_str::<Value>(line) {
                     let ts = row.get("timestamp").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -253,11 +312,9 @@ fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
         }
     }
 
-    // 2. Complementar con historial de conversaciones de Antigravity (transcript.jsonl)
-
-    let brain_path = Path::new(BRAIN_DIR);
-    if brain_path.exists() {
-        if let Ok(conv_dirs) = fs::read_dir(brain_path) {
+    let bdir = brain_dir();
+    if bdir.exists() {
+        if let Ok(conv_dirs) = fs::read_dir(&bdir) {
             for entry in conv_dirs.flatten() {
                 let conv_path = entry.path();
                 if !conv_path.is_dir() {
@@ -282,23 +339,11 @@ fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
                                         continue;
                                     }
                                     let args_obj = tc.get("args");
-                                    let srv_raw = args_obj
-                                        .and_then(|a| a.get("ServerName"))
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("desconocido");
-                                    let tool_raw = args_obj
-                                        .and_then(|a| a.get("ToolName"))
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("desconocido");
+                                    let srv_raw = args_obj.and_then(|a| a.get("ServerName")).and_then(|v| v.as_str()).unwrap_or("desconocido");
+                                    let tool_raw = args_obj.and_then(|a| a.get("ToolName")).and_then(|v| v.as_str()).unwrap_or("desconocido");
                                     let arguments_str = args_obj
                                         .and_then(|a| a.get("Arguments"))
-                                        .map(|v| {
-                                            if let Some(s) = v.as_str() {
-                                                s.to_string()
-                                            } else {
-                                                v.to_string()
-                                            }
-                                        })
+                                        .map(|v| v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string()))
                                         .unwrap_or_else(|| "{}".to_string());
 
                                     let server = unquote_json_string(srv_raw);
@@ -330,10 +375,8 @@ fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
         }
     }
 
-    // Ordenar eventos del más reciente al más antiguo
     events.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
 
-    // Agregar estadísticas por servidor
     let mut calls_map: HashMap<String, usize> = HashMap::new();
     let mut last_map: HashMap<String, String> = HashMap::new();
     let mut tools_map: HashMap<String, HashMap<String, usize>> = HashMap::new();
@@ -345,11 +388,7 @@ fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
     for ev in &events {
         *calls_map.entry(ev.server.clone()).or_insert(0) += 1;
         last_map.entry(ev.server.clone()).or_insert_with(|| ev.timestamp.clone());
-        *tools_map
-            .entry(ev.server.clone())
-            .or_default()
-            .entry(ev.tool.clone())
-            .or_insert(0) += 1;
+        *tools_map.entry(ev.server.clone()).or_default().entry(ev.tool.clone()).or_insert(0) += 1;
     }
 
     let mut server_stats: Vec<McpServerStat> = calls_map
@@ -357,20 +396,10 @@ fn get_mcp_usage_audit() -> Result<McpUsageAudit, String> {
         .map(|(server, calls)| {
             let configured = configured_servers.contains(&server);
             let last_used = last_map.get(&server).cloned().unwrap_or_else(|| "Sin uso registrado".to_string());
-            let mut tvec: Vec<(String, usize)> = tools_map
-                .remove(&server)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
+            let mut tvec: Vec<(String, usize)> = tools_map.remove(&server).unwrap_or_default().into_iter().collect();
             tvec.sort_by(|a, b| b.1.cmp(&a.1));
             let top_tools: Vec<String> = tvec.into_iter().take(4).map(|(t, c)| format!("{} ({})", t, c)).collect();
-            McpServerStat {
-                server,
-                calls,
-                last_used,
-                configured,
-                top_tools,
-            }
+            McpServerStat { server, calls, last_used, configured, top_tools }
         })
         .collect();
 
@@ -412,11 +441,16 @@ fn save_skill_markdown(source_path: String, content: String) -> Result<String, S
 
 #[tauri::command]
 async fn sync_techne_vault() -> Result<String, String> {
+    let exe_dir = env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
     let output = tokio::process::Command::new("python")
-        .arg(SYNC_SCRIPT)
+        .env("PYTHONPATH", &exe_dir)
+        .args(["-c", "from techne.server import techne_sync_local_skills; print(techne_sync_local_skills())"])
         .output()
         .await
-        .map_err(|e| format!("No se pudo ejecutar techne_sync.py: {}", e))?;
+        .map_err(|e| format!("No se pudo ejecutar sync de Techne: {}", e))?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
     if output.status.success() {
@@ -429,33 +463,12 @@ async fn sync_techne_vault() -> Result<String, String> {
 #[tauri::command]
 fn open_skill_folder(source_path: String) -> Result<String, String> {
     let p = Path::new(&source_path);
-    let target = if p.is_file() {
-        p.parent().unwrap_or(p)
-    } else {
-        p
-    };
+    let target = if p.is_file() { p.parent().unwrap_or(p) } else { p };
     Command::new("explorer.exe")
         .arg(target)
         .spawn()
         .map_err(|e| format!("Error abriendo Explorador: {}", e))?;
     Ok(format!("Carpeta abierta: {}", target.to_string_lossy()))
-}
-
-#[tauri::command]
-fn open_root_dir(root_key: String) -> Result<String, String> {
-    let roots = load_configured_roots();
-    let target = if root_key == "hub" {
-        HUB_PATH.to_string()
-    } else if let Some((_, p)) = roots.iter().find(|(lbl, _)| lbl.eq_ignore_ascii_case(&root_key)) {
-        p.clone()
-    } else {
-        r"E:\AI_Apps\03_INFRAESTRUCTURA_IA\techne".to_string()
-    };
-    Command::new("explorer.exe")
-        .arg(&target)
-        .spawn()
-        .map_err(|e| format!("Error abriendo Explorador: {}", e))?;
-    Ok(format!("Carpeta abierta: {}", target))
 }
 
 #[tauri::command]
@@ -489,12 +502,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_techne_snapshot,
+            save_configured_roots,
             get_mcp_usage_audit,
             read_skill_markdown,
             save_skill_markdown,
             sync_techne_vault,
             open_skill_folder,
-            open_root_dir,
             window_minimize,
             window_toggle_maximize,
             window_close

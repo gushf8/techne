@@ -1,0 +1,6 @@
+{
+  "roots": [
+    { "label": "Hub .gemini", "path": "~/.gemini/config/skills" },
+    { "label": "My Project Skills", "path": "/path/to/your/project/skills" }
+  ]
+}

@@ -21,6 +21,58 @@ const esc = (s) =>
 const escAttr = (s) => esc(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 const setStatus = (m) => { $("#status-text").textContent = m; };
 
+const FOLDER_SVG = `<svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+
+function selectNavRoot(rootKey) {
+  activeRoot = rootKey;
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    b.classList.toggle("active", b.dataset.root === activeRoot);
+  });
+  if (activeRoot === "MCP_LOGS") {
+    $("#skills-view").classList.add("hidden");
+    $("#mcp-logs-view").classList.remove("hidden");
+    loadMcpAudit();
+  } else {
+    $("#mcp-logs-view").classList.add("hidden");
+    $("#skills-view").classList.remove("hidden");
+    $("#view-title").textContent =
+      activeRoot === "ALL"
+        ? "Bóveda Global de Skills — Techne"
+        : activeRoot === "BROKEN"
+          ? "Auditoría de Frontmatter YAML"
+          : `Raíz: ${activeRoot}`;
+    applyFilters();
+  }
+}
+
+function renderDynamicSidebar() {
+  if (!snapshot) return;
+  const rc = snapshot.root_counts || {};
+  const roots = snapshot.configured_roots || [];
+
+  $("#dynamic-roots-nav").innerHTML = roots
+    .map(
+      (r) => `
+    <button class="nav-item ${activeRoot === r.label ? "active" : ""}" data-root="${esc(r.label)}">
+      ${FOLDER_SVG}
+      <span>${esc(r.label)}</span>
+      <span class="nav-count">${rc[r.label] || 0}</span>
+    </button>`
+    )
+    .join("");
+
+  $("#dynamic-shortcuts").innerHTML = roots
+    .map(
+      (r) => `
+    <button class="nav-link" onclick="window.__techne.openFolder('${escAttr(r.path)}')">Abrir ${esc(r.label)}</button>`
+    )
+    .join("");
+
+  document.querySelectorAll("#dynamic-roots-nav .nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => selectNavRoot(btn.dataset.root));
+  });
+}
+
 function applyFilters() {
   if (!snapshot) return;
   const q = searchQuery.trim().toLowerCase();
@@ -54,7 +106,7 @@ function renderGrid() {
   $("#btn-next").disabled = currentPage >= totalPages;
 
   if (slice.length === 0) {
-    $("#skills-grid").innerHTML = `<div class="card-desc">No se encontraron skills con el filtro actual.</div>`;
+    $("#skills-grid").innerHTML = `<div class="card-desc">No se encontraron skills con el filtro actual. Usa "Configurar Raíces" para añadir tus carpetas.</div>`;
     return;
   }
 
@@ -141,7 +193,7 @@ function renderMcpAudit() {
 }
 
 async function loadMcpAudit() {
-  setStatus("Auditando logs de conversaciones MCP desde Rust...");
+  setStatus("Auditando logs de MCP desde Rust...");
   try {
     mcpAudit = await invoke("get_mcp_usage_audit");
     const sel = $("#mcp-filter-select");
@@ -162,27 +214,16 @@ async function loadSnapshot() {
     snapshot = await invoke("get_techne_snapshot");
     const rc = snapshot.root_counts || {};
     const hubCount = rc["Hub .gemini"] || 0;
-    const bibCount = rc["Biblioteca"] || 0;
-    const domCount = rc["Domains"] || 0;
-    const aiCount = rc["AI-Studio"] || 0;
-    const audioCount = rc["Audio-Studio"] || 0;
-    const autoCount = rc["Automata"] || 0;
-    const vaultCount = rc["Skills Vault"] || 0;
 
     $("#kpi-total").textContent = snapshot.total_indexed;
+    $("#kpi-roots").textContent = (snapshot.configured_roots || []).length;
     $("#kpi-hub").textContent = hubCount;
-    $("#kpi-proj").textContent = snapshot.total_indexed - hubCount;
     $("#kpi-broken").textContent = snapshot.broken_count;
 
     $("#badge-all").textContent = snapshot.total_indexed;
-    $("#badge-hub").textContent = hubCount;
-    $("#badge-bib").textContent = bibCount;
-    $("#badge-dom").textContent = domCount;
-    $("#badge-ai").textContent = aiCount;
-    $("#badge-audio").textContent = audioCount;
-    $("#badge-auto").textContent = autoCount;
-    $("#badge-vault").textContent = vaultCount;
     $("#badge-broken").textContent = snapshot.broken_count;
+
+    renderDynamicSidebar();
 
     const cats = Array.from(new Set(snapshot.skills.map((s) => s.category))).sort();
     $("#cat-select").innerHTML =
@@ -190,7 +231,7 @@ async function loadSnapshot() {
       cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
 
     applyFilters();
-    setStatus(`Bóveda cargada: ${snapshot.total_indexed} skills (${hubCount} en Hub .gemini · ${snapshot.broken_count} rotas)`);
+    setStatus(`Bóveda cargada: ${snapshot.total_indexed} skills en ${(snapshot.configured_roots || []).length} raíces (${snapshot.broken_count} rotas)`);
   } catch (err) {
     setStatus(`Error: ${err}`);
   }
@@ -225,32 +266,8 @@ window.__techne = {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      activeRoot = btn.dataset.root;
-
-      if (activeRoot === "MCP_LOGS") {
-        $("#skills-view").classList.add("hidden");
-        $("#mcp-logs-view").classList.remove("hidden");
-        loadMcpAudit();
-      } else {
-        $("#mcp-logs-view").classList.add("hidden");
-        $("#skills-view").classList.remove("hidden");
-        $("#view-title").textContent =
-          activeRoot === "ALL"
-            ? "Bóveda Global de Skills — Techne"
-            : activeRoot === "BROKEN"
-              ? "Auditoría de Frontmatter YAML"
-              : `Raíz: ${activeRoot}`;
-        applyFilters();
-      }
-    });
-  });
-
-  document.querySelectorAll(".nav-link").forEach((btn) => {
-    btn.addEventListener("click", () => invoke("open_root_dir", { rootKey: btn.dataset.open }));
+  document.querySelectorAll(".sidebar > .nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => selectNavRoot(btn.dataset.root));
   });
 
   $("#search-input").addEventListener("input", (e) => {
@@ -281,13 +298,34 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("#btn-sync").addEventListener("click", async () => {
-    setStatus("Sincronizando las 7 raíces con Techne...");
+    setStatus("Sincronizando raíces configuradas con Techne...");
     try {
-      const out = await invoke("sync_techne_vault");
-      setStatus(`Sync completado: ${out}`);
+      await invoke("sync_techne_vault");
       await loadSnapshot();
+      setStatus("Sincronización completada.");
     } catch (e) {
       setStatus(`Error en sync: ${e}`);
+    }
+  });
+
+  $("#btn-config-roots").addEventListener("click", () => {
+    const payload = { roots: snapshot?.configured_roots || [] };
+    $("#roots-textarea").value = JSON.stringify(payload, null, 2);
+    $("#roots-modal").classList.remove("hidden");
+  });
+  $("#btn-roots-close").addEventListener("click", () => $("#roots-modal").classList.add("hidden"));
+  $("#btn-roots-save").addEventListener("click", async () => {
+    try {
+      const parsed = JSON.parse($("#roots-textarea").value);
+      const roots = Array.isArray(parsed) ? parsed : parsed.roots;
+      if (!Array.isArray(roots)) throw new Error("El JSON debe tener un arreglo 'roots'.");
+      const msg = await invoke("save_configured_roots", { roots });
+      $("#roots-modal").classList.add("hidden");
+      setStatus(`${msg} — Sincronizando...`);
+      await invoke("sync_techne_vault");
+      await loadSnapshot();
+    } catch (e) {
+      setStatus(`Error guardando raíces: ${e}`);
     }
   });
 

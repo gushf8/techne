@@ -8,3 +8,5 @@ build/
 .venv/
 venv/
 desktop.ini
+techne_roots.local.json
+*.local.json
