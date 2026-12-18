@@ -89,6 +89,23 @@ techne sync
 
 ---
 
+## Architectural Decision: Separate Binaries (`Techne-Studio.exe` vs `mcp-tap.exe`)
+
+> **Do NOT merge `mcp-tap.exe` into `Techne-Studio.exe` in future refactors.**
+
+The local Techne desktop/telemetry suite intentionally consists of **3 decoupled components**:
+
+1. **`server.py` (Python MCP Server):** Multi-root indexing configured via `~/.gemini/config/techne_roots.json` (or `TECHNE_SKILL_ROOTS`) and sub-millisecond RAG queries over `skills_vault.json`.
+2. **`Techne-Studio` (`app/`, ~2.8 MB, Rust + Tauri v2):** Native desktop GUI (neutral Light Editorial theme, SVG icons) to browse/edit skills, audit YAML frontmatter, and inspect global MCP telemetry (`Logs & MCP Usage`).
+3. **`mcp-tap` (`mcp-tap/`, ~268 KB, pure Rust CLI):** Zero-latency `<1 ms` invisible `stdio` proxy that wraps MCP servers across **Antigravity, OpenCode, Codex, and Claude Code**, logging every `tools/call` invocation to `~/.gemini/config/mcp_telemetry.jsonl`.
+
+### Why `mcp-tap` MUST remain a separate CLI binary
+- MCP clients spawn **10–20 concurrent `stdio` processes** in the background (one per MCP server).
+- Keeping `mcp-tap` as a minimal Rust CLI binary (`~268 KB`, no Tauri/WebView2) guarantees `<1 ms` startup, negligible RAM overhead, and zero risk of GUI libraries interfering with `stdio`.
+- `Techne-Studio` consumes `mcp_telemetry.jsonl` produced by `mcp-tap`, giving you a single unified GUI without penalizing MCP runtime performance.
+
+---
+
 ## 👤 Author & Credits
 
 **Gustavo Fernando Huaman Fernandez**  

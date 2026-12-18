@@ -49,6 +49,7 @@ def techne_query_skills(query: str, top_k: int = 3) -> str:
             "matched_by": r.matched_reason,
             "description": r.skill.description,
             "relevant_snippet": r.extracted_snippet,
+            "source_path": r.skill.source_path,
             "directives": r.skill.directives[:5],
             "templates_available": list(r.skill.templates.keys()),
         })
@@ -78,27 +79,51 @@ def techne_get_skill_directive(skill_name: str, template_key: str = "") -> str:
     return json.dumps({
         "name": skill.name,
         "description": skill.description,
+        "source_path": skill.source_path,
         "directives": skill.directives,
         "templates": skill.templates,
         "full_markdown": skill.full_markdown[:3000],
     }, ensure_ascii=False, indent=2)
 
 
+def load_configured_skill_roots() -> list:
+    """Loads multi-root skill directories from ~/.gemini/config/techne_roots.json
+    or TECHNE_SKILL_ROOTS env var, defaulting to ~/.gemini/config/skills."""
+    env_roots = os.environ.get("TECHNE_SKILL_ROOTS", "").strip()
+    if env_roots:
+        return [p.strip() for p in env_roots.split(os.pathsep) if p.strip()]
+
+    cfg_path = os.path.expanduser("~/.gemini/config/techne_roots.json")
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            roots = []
+            for item in data.get("roots", []):
+                p = item.get("path") if isinstance(item, dict) else str(item)
+                if p:
+                    roots.append(os.path.expanduser(p))
+            if roots:
+                return roots
+        except Exception:
+            pass
+
+    return [os.path.expanduser("~/.gemini/config/skills")]
+
+
 @mcp.tool()
 def techne_sync_local_skills(skills_root_dir: str = "") -> str:
     """
-    Scans the local skills directory (defaults to ~/.gemini/config/skills)
-    and synchronizes all loose SKILL.md folders into the unified JSON memory vault.
+    Scans configured skill roots (from ~/.gemini/config/techne_roots.json or
+    ~/.gemini/config/skills by default) and synchronizes all SKILL.md and
+    frontmatter .md files into the unified JSON memory vault.
     """
-    target_dir = skills_root_dir
-    if not target_dir:
-        target_dir = os.path.expanduser("~/.gemini/config/skills")
-
-    records = SkillMarkdownIndexer.scan_skills_directory(target_dir)
+    roots = [skills_root_dir] if skills_root_dir else load_configured_skill_roots()
+    records = SkillMarkdownIndexer.scan_multi_roots(roots)
     for rec in records:
         vault.upsert(rec)
 
-    # Poda: elimina entradas cuyo SKILL.md ya no existe (sync no borraba antes).
+    # Poda: elimina entradas cuyo archivo fuente ya no existe.
     pruned = []
     for name in list(vault.skills.keys()):
         rec = vault.skills[name]
@@ -110,7 +135,7 @@ def techne_sync_local_skills(skills_root_dir: str = "") -> str:
 
     return json.dumps({
         "status": "synced",
-        "scanned_directory": target_dir,
+        "scanned_directories": roots,
         "indexed_count": len(records),
         "total_in_vault": vault.count(),
         "pruned_count": len(pruned),

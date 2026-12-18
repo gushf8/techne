@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Techne Studio — Gestor de Skills y Auditoría MCP</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand-cluster" data-tauri-drag-region>
+        <div class="brand-mark" aria-hidden="true">T</div>
+        <span class="brand-title">TECHNE STUDIO</span>
+        <span class="brand-sep"></span>
+        <span class="brand-tag">BÓVEDA RAG Y TELEMETRÍA MCP · 100% RUST + TAURI</span>
+      </div>
+      <div class="titlebar-actions">
+        <button id="btn-sync" class="btn btn-primary btn-sm">Sincronizar Techne</button>
+        <button id="btn-min" class="btn-win" title="Minimizar" aria-label="Minimizar">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button id="btn-max" class="btn-win" title="Maximizar" aria-label="Maximizar">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="1.5"/></svg>
+        </button>
+        <button id="btn-close" class="btn-win btn-win-close" title="Cerrar" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace-body">
+      <aside class="sidebar">
+        <div class="nav-section-label">RAÍCES INDEXADAS</div>
+        <button class="nav-item active" data-root="ALL">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Todas las Skills</span>
+          <span id="badge-all" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="Hub .gemini">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          <span>Hub .gemini</span>
+          <span id="badge-hub" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="Biblioteca">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>Biblioteca</span>
+          <span id="badge-bib" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="Domains">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span>Domains</span>
+          <span id="badge-dom" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="AI-Studio">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          <span>AI-Studio (3D/Comfy)</span>
+          <span id="badge-ai" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="Audio-Studio">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span>Audio-Studio</span>
+          <span id="badge-audio" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="Automata">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
+          <span>Automata y Apps</span>
+          <span id="badge-auto" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="Skills Vault">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+          <span>Skills Vault</span>
+          <span id="badge-vault" class="nav-count">0</span>
+        </button>
+
+        <div class="nav-section-label">AUDITORÍA Y LOGS</div>
+        <button class="nav-item" data-root="MCP_LOGS">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>Logs y Uso de MCPs</span>
+          <span id="badge-mcps" class="nav-count">0</span>
+        </button>
+        <button class="nav-item" data-root="BROKEN">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span>Auditoría Frontmatter</span>
+          <span id="badge-broken" class="nav-count">0</span>
+        </button>
+
+        <div class="nav-section-label">ACCESOS RÁPIDOS</div>
+        <button class="nav-link" data-open="hub">Abrir Hub .gemini</button>
+        <button class="nav-link" data-open="Biblioteca">Abrir Biblioteca</button>
+        <button class="nav-link" data-open="Domains">Abrir Domains</button>
+        <button class="nav-link" data-open="techne">Abrir carpeta Techne</button>
+      </aside>
+
+      <main class="main-content">
+        <!-- Vista Skills -->
+        <div id="skills-view" class="view-container">
+          <div class="page-header">
+            <div>
+              <h1 id="view-title" class="page-title">Bóveda Global de Skills — Techne</h1>
+              <p class="page-subtitle">Gestión unificada multi-raíz sobre tus 7 directorios de skills.</p>
+            </div>
+            <div class="actions-row">
+              <input id="search-input" class="input" style="width:300px;" placeholder="Buscar por nombre, descripción, tag o ruta..." />
+              <select id="cat-select" class="select">
+                <option value="ALL">Todas las categorías</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Indexadas</div>
+              <div id="kpi-total" class="kpi-value accent">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Activas en Hub .gemini</div>
+              <div id="kpi-hub" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">En Proyectos / Vault</div>
+              <div id="kpi-proj" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Frontmatter Roto</div>
+              <div id="kpi-broken" class="kpi-value">0</div>
+            </div>
+          </div>
+
+          <div id="results-info" class="card-desc">Cargando bóveda de Techne...</div>
+          <div id="skills-grid" class="skills-grid"></div>
+
+          <div class="pagination-bar">
+            <button id="btn-prev" class="btn btn-secondary btn-sm">Anterior</button>
+            <span id="page-label" class="card-desc">Página 1 de 1</span>
+            <button id="btn-next" class="btn btn-secondary btn-sm">Siguiente</button>
+          </div>
+        </div>
+
+        <!-- Vista Logs y Uso de MCPs -->
+        <div id="mcp-logs-view" class="view-container hidden">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">Registro Global y Uso de Servidores MCP</h1>
+              <p class="page-subtitle">Auditoría automática desde las conversaciones de Antigravity: qué MCP se usó, qué herramienta, cuándo y sobre qué carpeta o archivo.</p>
+            </div>
+            <div class="actions-row">
+              <select id="mcp-filter-select" class="select">
+                <option value="ALL">Todos los servidores MCP</option>
+              </select>
+              <button id="btn-reload-mcps" class="btn btn-secondary btn-sm">Recargar Logs</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Invocaciones Totales</div>
+              <div id="mcp-kpi-calls" class="kpi-value accent">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">MCPs Con Uso Real</div>
+              <div id="mcp-kpi-active" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Configurados Sin Uso</div>
+              <div id="mcp-kpi-unused" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Conversaciones Auditadas</div>
+              <div id="mcp-kpi-convs" class="kpi-value">0</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Ranking de Uso por Servidor MCP (clic para filtrar historial)</h3>
+            <div id="mcp-stats-grid" class="mcp-stats-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Historial Cronológico de Invocaciones MCP</h3>
+              <span id="mcp-events-count" class="card-desc">0 eventos</span>
+            </div>
+            <div id="mcp-events-list" class="list-table"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <footer class="statusbar">
+      <div id="status-text">Techne Studio listo</div>
+      <div>E:\AI_Apps\03_INFRAESTRUCTURA_IA\techne</div>
+    </footer>
+  </div>
+
+  <!-- Modal Editor SKILL.md -->
+  <div id="editor-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="editor-title">Editar Skill</h3>
+          <div id="editor-path" class="card-desc" style="font-size:11.5px;"></div>
+        </div>
+        <div class="actions-row">
+          <button id="btn-editor-folder" class="btn btn-secondary btn-sm">Abrir carpeta</button>
+          <button id="btn-editor-save" class="btn btn-primary btn-sm">Guardar y Sincronizar</button>
+          <button id="btn-editor-close" class="btn-win" aria-label="Cerrar">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+      <textarea id="editor-textarea" class="editor-textarea" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -80,6 +80,11 @@ class SkillMarkdownIndexer:
             source_path=skill_md_path,
         )
 
+    SKIP_DIRS = {
+        ".git", "node_modules", "__pycache__", "dist", "build", "target",
+        "archive", "buckups", "backups", ".venv", "venv", ".wrangler", "_refs",
+    }
+
     @classmethod
     def scan_skills_directory(cls, root_dir: str) -> List[SkillRecord]:
         records = []
@@ -87,10 +92,57 @@ class SkillMarkdownIndexer:
             return records
 
         for entry in os.scandir(root_dir):
-            if entry.is_dir():
+            if entry.is_dir() and not entry.name.startswith("."):
                 skill_md = os.path.join(entry.path, "SKILL.md")
                 if os.path.exists(skill_md):
                     rec = cls.parse_skill_file(skill_md)
                     if rec:
                         records.append(rec)
         return records
+
+    @classmethod
+    def scan_recursive_directory(cls, root_dir: str, include_frontmatter_md: bool = False) -> List[SkillRecord]:
+        """Recursively scans a directory tree for SKILL.md
+        and optionally structured .md files that contain YAML frontmatter (name: ...)."""
+        records: List[SkillRecord] = []
+        if not os.path.exists(root_dir):
+            return records
+
+        for dirpath, dirnames, filenames in os.walk(root_dir):
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in cls.SKIP_DIRS and not d.startswith(".")
+            ]
+            for fname in filenames:
+                if fname == "SKILL.md":
+                    rec = cls.parse_skill_file(os.path.join(dirpath, fname))
+                    if rec:
+                        records.append(rec)
+                elif include_frontmatter_md and fname.endswith(".md") and fname.lower() != "readme.md":
+                    fpath = os.path.join(dirpath, fname)
+                    try:
+                        with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                            head = f.read(400)
+                        if head.startswith("---\n") or head.startswith("---\r\n"):
+                            if re.search(r"^name\s*:", head, re.MULTILINE):
+                                rec = cls.parse_skill_file(fpath)
+                                if rec:
+                                    records.append(rec)
+                    except OSError:
+                        pass
+        return records
+
+    @classmethod
+    def scan_multi_roots(cls, roots: List[str]) -> List[SkillRecord]:
+        all_records: List[SkillRecord] = []
+        seen_names = set()
+        for root in roots:
+            if not root or not os.path.exists(root):
+                continue
+            is_biblioteca = os.path.basename(root.rstrip("\\/")).lower() == "biblioteca"
+            recs = cls.scan_recursive_directory(root, include_frontmatter_md=is_biblioteca)
+            for rec in recs:
+                if rec.name not in seen_names:
+                    seen_names.add(rec.name)
+                    all_records.append(rec)
+        return all_records

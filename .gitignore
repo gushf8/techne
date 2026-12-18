@@ -1,11 +1,10 @@
 __pycache__/
 *.py[cod]
-*$py.class
-*.bak
-.venv/
-env/
+*.egg-info/
+*.exe
+target/
 dist/
 build/
-*.egg-info/
-.idea/
-.vscode/
+.venv/
+venv/
+desktop.ini
