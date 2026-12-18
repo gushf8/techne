@@ -250,6 +250,20 @@ window.__techne = {
     $("#mcp-filter-select").value = activeMcpServer;
     renderMcpAudit();
   },
+  addDiscoveredRoot(label, path) {
+    try {
+      const parsed = JSON.parse($("#roots-textarea").value || '{"roots":[]}');
+      const roots = Array.isArray(parsed) ? parsed : (parsed.roots || []);
+      const norm = path.replace(/\//g, "\\").toLowerCase();
+      if (!roots.some((r) => (r.path || "").replace(/\//g, "\\").toLowerCase() === norm)) {
+        roots.push({ label, path: path.replace(/\\/g, "/") });
+        $("#roots-textarea").value = JSON.stringify({ roots }, null, 2);
+        setStatus(`Raíz agregada al borrador: ${label}. Pulsa "Guardar y Sincronizar".`);
+      }
+    } catch (e) {
+      setStatus(`Error actualizando JSON: ${e}`);
+    }
+  },
   async openEditor(name, path) {
     editingPath = path;
     $("#editor-title").textContent = name;
@@ -311,7 +325,35 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btn-config-roots").addEventListener("click", () => {
     const payload = { roots: snapshot?.configured_roots || [] };
     $("#roots-textarea").value = JSON.stringify(payload, null, 2);
+    $("#discovered-roots-box").classList.add("hidden");
     $("#roots-modal").classList.remove("hidden");
+  });
+  $("#btn-roots-discover").addEventListener("click", async () => {
+    const box = $("#discovered-roots-box");
+    box.classList.remove("hidden");
+    box.innerHTML = `<div class="card-desc">Escaneando carpetas con skills en tu PC...</div>`;
+    try {
+      const found = await invoke("discover_skill_roots");
+      if (!found || found.length === 0) {
+        box.innerHTML = `<div class="card-desc">No se detectaron carpetas adicionales con SKILL.md.</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="list-table">${found
+        .map(
+          (r) => `
+        <div class="list-row">
+          <div class="list-row-main">
+            <div class="list-row-title"><span>${esc(r.label)}</span> <span class="pill pill-accent">${r.skill_count} skills</span> ${r.already_configured ? `<span class="pill pill-ok">ACTIVA</span>` : ""}</div>
+            <div class="list-row-sub">${esc(r.path)}</div>
+          </div>
+          ${r.already_configured ? "" : `<button class="btn btn-primary btn-sm" onclick="window.__techne.addDiscoveredRoot('${escAttr(r.label)}', '${escAttr(r.path)}')">Agregar</button>`}
+        </div>`
+        )
+        .join("")}</div>`;
+      setStatus(`Auto-descubrimiento completado: ${found.length} carpetas detectadas.`);
+    } catch (e) {
+      box.innerHTML = `<div class="card-desc">Error escaneando PC: ${esc(e)}</div>`;
+    }
   });
   $("#btn-roots-close").addEventListener("click", () => $("#roots-modal").classList.add("hidden"));
   $("#btn-roots-save").addEventListener("click", async () => {

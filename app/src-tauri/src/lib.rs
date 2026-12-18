@@ -49,6 +49,14 @@ pub struct RootConfig {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct DiscoveredRoot {
+    pub label: String,
+    pub path: String,
+    pub skill_count: usize,
+    pub already_configured: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TechneSkillItem {
     pub name: String,
     pub description: String,
@@ -251,6 +259,120 @@ fn get_techne_snapshot() -> Result<TechneSnapshot, String> {
         broken_count,
         skills,
     })
+}
+
+fn count_direct_skills(dir: &Path) -> usize {
+    let mut count = 0usize;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() && p.join("SKILL.md").exists() {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn scan_for_skill_roots(dir: &Path, depth: usize, max_depth: usize, found: &mut Vec<(String, PathBuf, usize)>) {
+    if depth > max_depth || !dir.exists() {
+        return;
+    }
+    let skip = ["node_modules", ".git", "target", "dist", "build", ".venv", "venv", "archive", "__pycache__", "cache", "Cache"];
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if depth > 0 && skip.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+        return;
+    }
+
+    let direct = count_direct_skills(dir);
+    if direct >= 2 || (direct >= 1 && name.eq_ignore_ascii_case("skills")) {
+        let parent_name = dir.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("");
+        let label = if name.eq_ignore_ascii_case("skills") && !parent_name.is_empty() {
+            format!("{} (skills)", parent_name)
+        } else if !name.is_empty() {
+            name.to_string()
+        } else {
+            "Skills".to_string()
+        };
+        found.push((label, dir.to_path_buf(), direct));
+        return;
+    }
+
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                scan_for_skill_roots(&p, depth + 1, max_depth, found);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn discover_skill_roots() -> Result<Vec<DiscoveredRoot>, String> {
+    let home = home_dir();
+    let configured = load_configured_roots();
+    let configured_norm: Vec<String> = configured
+        .iter()
+        .map(|r| r.path.replace('/', "\\").to_lowercase())
+        .collect();
+
+    let mut candidates: Vec<(String, PathBuf, usize)> = Vec::new();
+
+    // 1. Standard AI agent hubs on any PC
+    let standard_hubs = [
+        ("Hub .gemini", home.join(".gemini").join("config").join("skills")),
+        ("Claude Skills", home.join(".claude").join("skills")),
+        ("Codex Skills", home.join(".codex").join("skills")),
+        ("OpenCode Skills", home.join(".config").join("opencode").join("skills")),
+        ("Cursor Skills", home.join(".cursor").join("skills")),
+        ("Global Agents", home.join(".agents").join("skills")),
+    ];
+    for (lbl, p) in standard_hubs {
+        if p.exists() {
+            let cnt = count_direct_skills(&p);
+            if cnt > 0 {
+                candidates.push((lbl.to_string(), p, cnt));
+            }
+        }
+    }
+
+    // 2. Common developer workspace roots (shallow depth <= 3)
+    let search_bases = [
+        home.join("Projects"),
+        home.join("dev"),
+        home.join("workspace"),
+        PathBuf::from(r"C:\dev"),
+        PathBuf::from(r"D:\Projects"),
+        PathBuf::from(r"E:\AI_Apps"),
+        PathBuf::from(r"E:\AI-Studio"),
+        PathBuf::from(r"E:\Audio-Studio"),
+    ];
+    for base in search_bases {
+        if base.exists() {
+            scan_for_skill_roots(&base, 0, 3, &mut candidates);
+        }
+    }
+
+    // Deduplicate by normalized path
+    let mut seen = std::collections::HashSet::new();
+    let mut results = Vec::new();
+    for (label, path, skill_count) in candidates {
+        let p_str = path.to_string_lossy().to_string().replace('/', "\\");
+        let norm = p_str.to_lowercase();
+        if seen.insert(norm.clone()) {
+            let already_configured = configured_norm.iter().any(|c| c == &norm);
+            results.push(DiscoveredRoot {
+                label,
+                path: p_str,
+                skill_count,
+                already_configured,
+            });
+        }
+    }
+
+    results.sort_by(|a, b| b.skill_count.cmp(&a.skill_count).then(a.label.cmp(&b.label)));
+    Ok(results)
 }
 
 #[tauri::command]
@@ -502,6 +624,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_techne_snapshot,
+            discover_skill_roots,
             save_configured_roots,
             get_mcp_usage_audit,
             read_skill_markdown,
